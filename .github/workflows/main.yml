@@ -1,0 +1,63 @@
+name: Build J.A.R.V.I.S. Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Kaynak kodları indir
+        uses: actions/checkout@v4
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.9 kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Debug APK derle
+        run: |
+          set -e
+          SETTINGS_FILE=$(find . -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "ZIP aciliyor: $ZIP_FILE"
+              unzip -o "$ZIP_FILE" -d ./extracted_project >/dev/null
+              SETTINGS_FILE=$(find ./extracted_project -name "settings.gradle.kts" | head -n 1)
+            fi
+          fi
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "HATA: Depoda settings.gradle.kts veya .zip bulunamadi!"
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Derlenen klasor: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          set +e
+          gradle assembleDebug --no-daemon > /tmp/gradle_build.log 2>&1
+          STATUS=$?
+          if [ $STATUS -ne 0 ]; then
+            echo "=== GERCEK HATA OZETI ==="
+            grep -E "(^e: |FAILURE:|What went wrong:|Execution failed|Caused by:|AAPT:|ERROR:|^> )" /tmp/gradle_build.log | tail -n 35
+            echo "=== SON 25 SATIR ==="
+            tail -n 25 /tmp/gradle_build.log
+            exit $STATUS
+          fi
+          tail -n 15 /tmp/gradle_build.log
+
+      - name: APK dosyasını yayınla
+        uses: actions/upload-artifact@v4
+        with:
+          name: JarvisAndroid-APK
+          path: "**/app/build/outputs/apk/debug/app-debug.apk"
+          if-no-files-found: error
